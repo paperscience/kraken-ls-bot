@@ -1,0 +1,52 @@
+services:
+  - type: web
+    name: kraken-ls-bot
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    plan: free
+    disk:
+      name: kraken-ls-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: KRAKEN_API_KEY
+        sync: false
+      - key: KRAKEN_API_SECRET
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: TRADING_PAIRS
+        value: XBTUSD,ETHUSD
+      - key: POSITION_USD
+        value: "2000"
+      - key: MAX_SIMULTANEOUS
+        value: "2"
+      - key: STARTING_CAPITAL_USD
+        value: "10000"
+      - key: STOP_LOSS_PCT
+        value: "0.10"
+      - key: TAKE_PROFIT_PCT
+        value: "0.20"
+      - key: LEVERAGE
+        value: "2"
+      - key: RSI_LONG_MIN
+        value: "40"
+      - key: RSI_LONG_MAX
+        value: "70"
+      - key: RSI_SHORT_MIN
+        value: "30"
+      - key: RSI_SHORT_MAX
+        value: "60"
+      - key: VOLUME_MULT
+        value: "0.6"
+      - key: TRAILING_STOP_MIN_PEAK_PCT
+        value: "3.0"
+      - key: SCAN_INTERVAL_MIN_S
+        value: "3500"
+      - key: SCAN_INTERVAL_MAX_S
+        value: "3700"
+      - key: POSITION_CHECK_S
+        value: "30"
