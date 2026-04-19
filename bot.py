@@ -35,6 +35,9 @@ KRAKEN_API_SECRET = os.getenv('KRAKEN_API_SECRET', '')
 TELEGRAM_BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '')
 TELEGRAM_CHAT_ID   = os.getenv('TELEGRAM_CHAT_ID',   '')
 
+# Paper trading — set PAPER_TRADE=true to simulate without placing real orders
+PAPER_TRADE = os.getenv('PAPER_TRADE', 'true').lower() not in ('false', '0', 'no')
+
 PORT = int(os.getenv('PORT', '10000'))
 
 # Trading pairs — Kraken altnames
@@ -494,13 +497,34 @@ class KrakenAPI:
         return math.floor(volume * factor) / factor
 
     def get_usd_balance(self) -> float:
+        if PAPER_TRADE:
+            return STARTING_CAPITAL_USD
         bal = self._private('Balance') or {}
         return float(bal.get('ZUSD', 0))
 
     # ── Orders ────────────────────────────────────────────────────────────────
 
+    def _paper_txid(self) -> str:
+        return f"PAPER-{int(time.time()*1000)}"
+
+    def _paper_fill(self, pair: str, volume: float) -> dict:
+        """Fake fill order dict using live mid price."""
+        price = self.get_ticker_price(pair)
+        cost  = price * volume
+        fee   = cost * 0.0014   # approximate maker fee
+        return {
+            'status':   'closed',
+            'vol_exec': str(volume),
+            'cost':     str(cost),
+            'fee':      str(fee),
+        }
+
     def spot_buy(self, pair: str, volume: float) -> str | None:
         """Spot market buy (for LONG entry)."""
+        if PAPER_TRADE:
+            txid = self._paper_txid()
+            log.info("[PAPER] spot_buy %s vol=%.6f txid=%s", pair, volume, txid)
+            return txid
         result = self._private('AddOrder', {
             'pair':      pair,
             'type':      'buy',
@@ -514,6 +538,10 @@ class KrakenAPI:
 
     def spot_sell(self, pair: str, volume: float) -> str | None:
         """Spot market sell (for LONG exit)."""
+        if PAPER_TRADE:
+            txid = self._paper_txid()
+            log.info("[PAPER] spot_sell %s vol=%.6f txid=%s", pair, volume, txid)
+            return txid
         result = self._private('AddOrder', {
             'pair':      pair,
             'type':      'sell',
@@ -527,6 +555,10 @@ class KrakenAPI:
 
     def margin_sell(self, pair: str, volume: float) -> str | None:
         """Open a short position — margin sell (borrow asset, sell it)."""
+        if PAPER_TRADE:
+            txid = self._paper_txid()
+            log.info("[PAPER] margin_sell %s vol=%.6f txid=%s", pair, volume, txid)
+            return txid
         result = self._private('AddOrder', {
             'pair':      pair,
             'type':      'sell',
@@ -541,6 +573,10 @@ class KrakenAPI:
 
     def margin_buy_close(self, pair: str, volume: float) -> str | None:
         """Close a short position — buy to cover the borrowed asset."""
+        if PAPER_TRADE:
+            txid = self._paper_txid()
+            log.info("[PAPER] margin_buy_close %s vol=%.6f txid=%s", pair, volume, txid)
+            return txid
         result = self._private('AddOrder', {
             'pair':      pair,
             'type':      'buy',
@@ -553,7 +589,9 @@ class KrakenAPI:
         txids = result.get('txid', [])
         return txids[0] if txids else None
 
-    def wait_for_fill(self, txid: str, timeout: int = 90):
+    def wait_for_fill(self, txid: str, timeout: int = 90, pair: str = '', volume: float = 0):
+        if PAPER_TRADE:
+            return self._paper_fill(pair, volume)
         deadline = time.time() + timeout
         while time.time() < deadline:
             result = self._private('QueryOrders', {'txid': txid, 'trades': 'true'})
@@ -591,8 +629,8 @@ def _render_html() -> str:
     wr      = (wins / total_t * 100) if total_t else 0
     pnl_tot = stats.get('total_pnl_usd', 0.0)
     dd      = stats.get('max_drawdown_pct', 0.0)
-    status_color = '#ff4444' if halted else '#00cc66'
-    status_text  = 'HALTED' if halted else 'RUNNING'
+    status_color = '#ff4444' if halted else ('#f0a500' if PAPER_TRADE else '#00cc66')
+    status_text  = 'HALTED' if halted else ('PAPER' if PAPER_TRADE else 'LIVE')
     now_str = datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')
 
     # ── Open positions ─────────────────────────────────────────────────────
@@ -766,10 +804,13 @@ class KrakenLSBot:
     REENTRY_COOLDOWN_LOSS_S = REENTRY_COOLDOWN_LOSS_S
 
     def __init__(self):
-        if not KRAKEN_API_KEY:
-            raise ValueError("KRAKEN_API_KEY not set")
-        if not KRAKEN_API_SECRET:
-            raise ValueError("KRAKEN_API_SECRET not set")
+        if PAPER_TRADE:
+            log.info("🟡 PAPER TRADING MODE — no real orders will be placed")
+        else:
+            if not KRAKEN_API_KEY:
+                raise ValueError("KRAKEN_API_KEY not set")
+            if not KRAKEN_API_SECRET:
+                raise ValueError("KRAKEN_API_SECRET not set")
 
         self.api     = KrakenAPI(KRAKEN_API_KEY, KRAKEN_API_SECRET)
         self.running = True
@@ -788,13 +829,21 @@ class KrakenLSBot:
         _bot_state_ref.update(self.state)
 
         # ── Capital reconciliation ─────────────────────────────────────────────
-        on_exchange = self.api.get_usd_balance()
-        in_state    = self.stats['current_capital_usd']
-        log.info("USD on Kraken: $%.2f | state: $%.2f", on_exchange, in_state)
-        if abs(on_exchange - in_state) > 50.0:
-            log.warning("Reconciling capital: $%.2f → $%.2f", in_state, on_exchange)
-            self.stats['current_capital_usd'] = on_exchange
-            save_state(self.state)
+        if PAPER_TRADE:
+            # Paper mode: trust state file; reset to starting capital on first run
+            if self.stats['current_capital_usd'] == STARTING_CAPITAL_USD and not self.positions:
+                log.info("[PAPER] Starting capital: $%.2f", STARTING_CAPITAL_USD)
+            else:
+                log.info("[PAPER] Resuming — capital: $%.2f | positions: %d",
+                         self.stats['current_capital_usd'], len(self.positions))
+        else:
+            on_exchange = self.api.get_usd_balance()
+            in_state    = self.stats['current_capital_usd']
+            log.info("USD on Kraken: $%.2f | state: $%.2f", on_exchange, in_state)
+            if abs(on_exchange - in_state) > 50.0:
+                log.warning("Reconciling capital: $%.2f → $%.2f", in_state, on_exchange)
+                self.stats['current_capital_usd'] = on_exchange
+                save_state(self.state)
 
         # ── Prune expired cooldowns ────────────────────────────────────────────
         expired = []
@@ -824,12 +873,14 @@ class KrakenLSBot:
                  self.stats['current_capital_usd'], len(self.positions))
         log.info("═" * 65)
 
+        mode_tag = "🟡 [PAPER] " if PAPER_TRADE else ""
         notify(
-            f"🟢 <b>Kraken L/S Bot Started</b>\n"
+            f"🟢 <b>{mode_tag}Kraken L/S Bot Started</b>\n"
             f"Capital: ${self.stats['current_capital_usd']:,.2f}\n"
             f"Open positions: {len(self.positions)}\n"
             f"Scanning: {', '.join(TRADING_PAIRS)}\n"
-            f"SL: {STOP_LOSS_PCT*100:.0f}%  TP: {TAKE_PROFIT_PCT*100:.0f}%"
+            f"SL: {STOP_LOSS_PCT*100:.0f}%  TP: {TAKE_PROFIT_PCT*100:.0f}%\n"
+            + (f"⚠️ Paper trading — no real orders" if PAPER_TRADE else "")
         )
 
     # ── CAN OPEN ──────────────────────────────────────────────────────────────
@@ -894,7 +945,7 @@ class KrakenLSBot:
             notify(f"⚠️ <b>ORDER FAILED — {direction.upper()} {pair}</b>")
             return
 
-        order = self.api.wait_for_fill(txid, timeout=90)
+        order = self.api.wait_for_fill(txid, timeout=90, pair=pair, volume=volume)
         if not order:
             log.error("Order %s did not confirm for %s", txid, pair)
             notify(f"⚠️ <b>ORDER UNFILLED — {direction.upper()} {pair}</b>\nTxid: {txid}")
@@ -981,7 +1032,7 @@ class KrakenLSBot:
             notify(f"⚠️ <b>CLOSE FAILED — {direction.upper()} {pair}</b>\nReason: {reason}")
             return
 
-        order = self.api.wait_for_fill(txid, timeout=90)
+        order = self.api.wait_for_fill(txid, timeout=90, pair=pair, volume=volume)
         if not order:
             log.error("Close order %s did not confirm for %s", txid, pair)
             pos['close_failed_at'] = datetime.now().isoformat()

@@ -10,6 +10,8 @@ services:
       mountPath: /var/data
       sizeGB: 1
     envVars:
+      - key: PAPER_TRADE
+        value: "true"
       - key: KRAKEN_API_KEY
         sync: false
       - key: KRAKEN_API_SECRET
