@@ -20,7 +20,7 @@ import threading
 import time
 import traceback
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -631,7 +631,7 @@ def _render_html() -> str:
     dd      = stats.get('max_drawdown_pct', 0.0)
     status_color = '#ff4444' if halted else ('#f0a500' if PAPER_TRADE else '#00cc66')
     status_text  = 'HALTED' if halted else ('PAPER' if PAPER_TRADE else 'LIVE')
-    now_str = datetime.now(datetime.UTC).strftime('%Y-%m-%d %H:%M UTC')
+    now_str = datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
 
     # ── Open positions ─────────────────────────────────────────────────────
     rows_open = ''
@@ -1300,7 +1300,7 @@ class KrakenLSBot:
 
         notify(
             f"📊 <b>Daily Summary — Kraken L/S Bot</b>\n"
-            f"{datetime.now(datetime.UTC).strftime('%Y-%m-%d %H:%M UTC')}\n\n"
+            f"{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}\n\n"
             f"<b>Closed Trades</b>\n"
             f"Total: {total}  |  ✅ {wins}W  🔴 {losses}L  |  Win: {win_pct:.0f}%\n"
             f"Realised P&amp;L: ${s['total_pnl_usd']:+,.2f}\n\n"
@@ -1395,7 +1395,7 @@ class KrakenLSBot:
                     break
 
                 # ── Daily summary at 08:00 UTC ────────────────────────────────
-                utc_now   = datetime.now(datetime.UTC).replace(tzinfo=None)
+                utc_now   = datetime.now(timezone.utc).replace(tzinfo=None)
                 today_str = utc_now.strftime('%Y-%m-%d')
                 if utc_now.hour >= 8 and today_str != self._last_summary_date:
                     try:
