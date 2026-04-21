@@ -50,10 +50,10 @@ MAX_SIMULTANEOUS     = int(  os.getenv('MAX_SIMULTANEOUS',     '2'))      # max 
 STARTING_CAPITAL_USD = float(os.getenv('STARTING_CAPITAL_USD', '10000'))
 
 # Risk management
-STOP_LOSS_PCT              = float(os.getenv('STOP_LOSS_PCT',              '0.10'))  # 10%
-TAKE_PROFIT_PCT            = float(os.getenv('TAKE_PROFIT_PCT',            '0.20'))  # 20%
+STOP_LOSS_PCT              = float(os.getenv('STOP_LOSS_PCT',              '0.04'))  # 4%
+TAKE_PROFIT_PCT            = float(os.getenv('TAKE_PROFIT_PCT',            '0.08'))  # 8%
 PORTFOLIO_STOP_PCT         = float(os.getenv('PORTFOLIO_STOP_PCT',         '0.50'))  # halt at 50% loss
-TRAILING_STOP_MIN_PEAK_PCT = float(os.getenv('TRAILING_STOP_MIN_PEAK_PCT', '3.0'))   # trail fires at ≥3% peak
+TRAILING_STOP_MIN_PEAK_PCT = float(os.getenv('TRAILING_STOP_MIN_PEAK_PCT', '1.5'))   # trail fires at ≥1.5% peak
 
 # Margin
 LEVERAGE = int(os.getenv('LEVERAGE', '2'))   # minimum for Kraken margin (enables shorts)
@@ -80,8 +80,8 @@ SCAN_INTERVAL_MAX_S = int(os.getenv('SCAN_INTERVAL_MAX_S', '3700'))
 STATS_SAVE_INTERVAL = int(os.getenv('STATS_SAVE_INTERVAL', '60'))
 
 # Re-entry cooldowns
-REENTRY_COOLDOWN_S      = int(os.getenv('REENTRY_COOLDOWN_S',      str(4  * 3600)))
-REENTRY_COOLDOWN_LOSS_S = int(os.getenv('REENTRY_COOLDOWN_LOSS_S', str(24 * 3600)))
+REENTRY_COOLDOWN_S      = int(os.getenv('REENTRY_COOLDOWN_S',      str(1 * 3600)))   # 1h after any close
+REENTRY_COOLDOWN_LOSS_S = int(os.getenv('REENTRY_COOLDOWN_LOSS_S', str(6 * 3600)))   # 6h after stop-loss
 
 # State files
 _data_dir    = (Path('/var/data')
@@ -631,7 +631,7 @@ def _render_html() -> str:
     dd      = stats.get('max_drawdown_pct', 0.0)
     status_color = '#ff4444' if halted else ('#f0a500' if PAPER_TRADE else '#00cc66')
     status_text  = 'HALTED' if halted else ('PAPER' if PAPER_TRADE else 'LIVE')
-    now_str = datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')
+    now_str = datetime.now(datetime.UTC).strftime('%Y-%m-%d %H:%M UTC')
 
     # ── Open positions ─────────────────────────────────────────────────────
     rows_open = ''
@@ -1300,7 +1300,7 @@ class KrakenLSBot:
 
         notify(
             f"📊 <b>Daily Summary — Kraken L/S Bot</b>\n"
-            f"{datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n\n"
+            f"{datetime.now(datetime.UTC).strftime('%Y-%m-%d %H:%M UTC')}\n\n"
             f"<b>Closed Trades</b>\n"
             f"Total: {total}  |  ✅ {wins}W  🔴 {losses}L  |  Win: {win_pct:.0f}%\n"
             f"Realised P&amp;L: ${s['total_pnl_usd']:+,.2f}\n\n"
@@ -1395,7 +1395,7 @@ class KrakenLSBot:
                     break
 
                 # ── Daily summary at 08:00 UTC ────────────────────────────────
-                utc_now   = datetime.utcnow()
+                utc_now   = datetime.now(datetime.UTC).replace(tzinfo=None)
                 today_str = utc_now.strftime('%Y-%m-%d')
                 if utc_now.hour >= 8 and today_str != self._last_summary_date:
                     try:

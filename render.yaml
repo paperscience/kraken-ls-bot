@@ -29,9 +29,9 @@ services:
       - key: STARTING_CAPITAL_USD
         value: "10000"
       - key: STOP_LOSS_PCT
-        value: "0.10"
+        value: "0.04"
       - key: TAKE_PROFIT_PCT
-        value: "0.20"
+        value: "0.08"
       - key: LEVERAGE
         value: "2"
       - key: RSI_LONG_MIN
@@ -45,7 +45,7 @@ services:
       - key: VOLUME_MULT
         value: "0.6"
       - key: TRAILING_STOP_MIN_PEAK_PCT
-        value: "3.0"
+        value: "1.5"
       - key: SCAN_INTERVAL_MIN_S
         value: "3500"
       - key: SCAN_INTERVAL_MAX_S
